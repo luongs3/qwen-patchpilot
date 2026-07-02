@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatchPilot — Autopilot Cockpit</title>
+<style>
+  :root{--bg:#0b0e14;--panel:#11151f;--line:#1e2534;--txt:#d5dce8;--dim:#7c8698;--acc:#4da3ff;--ok:#3fd68f;--warn:#ffb454;--bad:#ff6b6b;--gate:#c792ea}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+  header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;letter-spacing:.5px}
+  header .phase{margin-left:auto;padding:3px 10px;border:1px solid var(--acc);border-radius:12px;color:var(--acc);font-size:12px}
+  main{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;padding:14px 20px;max-width:1400px;margin:0 auto}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-height:80px}
+  section h2{margin:0 0 8px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:1px}
+  .full{grid-column:1/-1}
+  .kpis{display:flex;gap:20px;flex-wrap:wrap}
+  .kpi b{display:block;font-size:22px;color:var(--acc)}
+  .kpi span{color:var(--dim);font-size:12px}
+  .batch{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:8px 0}
+  .batch .st{float:right;font-size:11px;padding:1px 8px;border-radius:10px;border:1px solid}
+  .st.APPLIED,.st.AUTO_APPROVED,.st.TESTED{color:var(--ok);border-color:var(--ok)}
+  .st.AWAITING_APPROVAL{color:var(--gate);border-color:var(--gate)}
+  .st.FAILED,.st.REJECTED{color:var(--bad);border-color:var(--bad)}
+  .st.PENDING{color:var(--dim);border-color:var(--dim)}
+  .act{color:var(--dim);font-size:12px;margin:2px 0 2px 10px}
+  .act .risk-high{color:var(--bad)} .act .risk-medium{color:var(--warn)} .act .risk-low{color:var(--ok)}
+  .brief{background:#0d1119;border-left:3px solid var(--gate);margin:6px 0 6px 10px;padding:6px 10px;font-size:12px;color:#b9c2d0}
+  .gatebtns{margin:6px 0 0 10px}
+  button{background:transparent;border:1px solid var(--acc);color:var(--acc);border-radius:5px;padding:5px 14px;font:inherit;cursor:pointer;margin-right:8px}
+  button.ok{border-color:var(--ok);color:var(--ok)} button.no{border-color:var(--bad);color:var(--bad)}
+  button:hover{filter:brightness(1.4)}
+  #log{height:230px;overflow-y:auto;font-size:12px;color:var(--dim)}
+  #log .e{margin:1px 0} #log .e b{color:var(--acc)}
+  #receipts{font-size:11px;max-height:220px;overflow-y:auto}
+  .rc{border-bottom:1px dashed var(--line);padding:3px 0;color:var(--dim)}
+  .rc b{color:var(--txt)} .rc .h{color:#5a657a}
+  .report b{color:var(--ok)}
+  .startbar{display:flex;align-items:center;gap:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛠 PatchPilot <span style="color:var(--dim);font-weight:400">— CVE-remediation autopilot on Qwen Cloud</span></h1>
+  <div class="phase" id="phase">IDLE</div>
+</header>
+<main>
+  <section class="full">
+    <div class="startbar">
+      <button id="start">▶ Run autopilot</button>
+      <div class="kpis">
+        <div class="kpi"><b id="k-deps">–</b><span>dependencies</span></div>
+        <div class="kpi"><b id="k-vulns">–</b><span>vulns found</span></div>
+        <div class="kpi"><b id="k-fixed">–</b><span>vulns fixed</span></div>
+        <div class="kpi"><b id="k-saved">–</b><span>manual&nbsp;min&nbsp;saved</span></div>
+        <div class="kpi"><b id="k-tokens">–</b><span>qwen&nbsp;tokens</span></div>
+      </div>
+    </div>
+    <div id="summary" style="color:var(--dim);margin-top:6px"></div>
+  </section>
+
+  <section>
+    <h2>Remediation batches — sandbox-tested, human-gated</h2>
+    <div id="batches"><i style="color:var(--dim)">No plan yet.</i></div>
+  </section>
+
+  <section>
+    <h2>Agent thought-stream</h2>
+    <div id="log"></div>
+    <h2 style="margin-top:12px">Signed receipt chain (tamper-evident)</h2>
+    <div id="receipts"><i style="color:var(--dim)">No receipts yet.</i></div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function log(m){const d=document.createElement('div');d.className='e';d.innerHTML=m;$('log').prepend(d);}
+function esc(s){return String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+function renderState(s){
+  $('phase').textContent=s.phase||'IDLE';
+  if(s.deps!=null)$('k-deps').textContent=s.deps;
+  if(s.vulns!=null)$('k-vulns').textContent=s.vulns;
+  if(s.planSummary)$('summary').textContent=s.planSummary;
+  if(s.report){
+    $('k-fixed').textContent=s.report.fixed;
+    $('k-saved').textContent=s.report.manual_minutes_saved_estimate;
+    $('k-tokens').textContent=(s.report.qwen_usage.prompt_tokens+s.report.qwen_usage.completion_tokens).toLocaleString();
+  }
+  if(s.batches&&s.batches.length)renderBatches(s.batches);
+}
+function renderBatches(batches){
+  $('batches').innerHTML=batches.map(b=>`
+    <div class="batch">
+      <span class="st ${b.status}">${b.status.replace(/_/g,' ')}</span>
+      <b>${esc(b.name)}</b>
+      <div style="color:var(--dim);font-size:12px">${esc(b.rationale||'')}</div>
+      ${(b.actions||[]).map(a=>`<div class="act">↳ ${esc(a.package)} ${esc(a.from||'?')} → <b>${esc(a.to)}</b>
+        <span class="risk-${a.risk}">[${a.risk}]</span> ${a.requires_human==='gate'?'🔒 gate':''} — ${esc(a.reason||'')}</div>`).join('')}
+      ${Object.entries(b.briefs||{}).map(([k,v])=>`<div class="brief"><b>${esc(k)}</b>: ${esc(v.brief||'')}</div>`).join('')}
+      ${b.status==='AWAITING_APPROVAL'?`<div class="gatebtns">
+        <button class="ok" onclick="decide(${b.index},'approve')">✔ Approve</button>
+        <button class="no" onclick="decide(${b.index},'reject')">✘ Reject</button></div>`:''}
+    </div>`).join('');
+}
+async function decide(i,d){
+  await fetch(`/api/gate/${i}/${d}?by=operator`,{method:'POST'});
+}
+async function refreshReceipts(){
+  const r=await (await fetch('/api/receipts')).json();
+  if(!r.receipts.length)return;
+  $('receipts').innerHTML=r.receipts.slice(-40).reverse().map(x=>
+    `<div class="rc"><b>${esc(x.type)}</b> ${esc(x.ts.slice(11,19))} <span class="h">${esc(x.hash.slice(0,14))}…</span></div>`).join('')
+   +`<div class="rc" style="color:${r.verification.ok?'var(--ok)':'var(--bad)'}">chain: ${r.verification.count} receipts, integrity ${r.verification.ok?'VERIFIED ✔':'BROKEN ✘'}</div>`;
+}
+$('start').onclick=()=>fetch('/api/run',{method:'POST'});
+
+const es=new EventSource('/events');
+es.addEventListener('state',e=>renderState(JSON.parse(e.data)));
+es.addEventListener('phase',e=>{const d=JSON.parse(e.data);$('phase').textContent=d.phase;log(`<b>phase</b> → ${d.phase} <span style="color:#5a657a">receipt ${d.receipt}</span>`);refreshReceipts();});
+es.addEventListener('log',e=>log(esc(JSON.parse(e.data).msg)));
+es.addEventListener('scan',e=>{const d=JSON.parse(e.data);$('k-deps').textContent=d.deps;$('k-vulns').textContent=d.vulns;log(`<b>scan</b> ${d.deps} deps, ${d.vulns} vulns`);});
+es.addEventListener('plan',e=>{const d=JSON.parse(e.data);$('summary').textContent=d.summary;renderBatches(d.batches);log('<b>plan</b> ready');});
+es.addEventListener('batch',e=>{fetch('/api/state').then(r=>r.json()).then(renderState);refreshReceipts();});
+es.addEventListener('gate',e=>{fetch('/api/state').then(r=>r.json()).then(renderState);log('<b>🔒 gate opened</b> — human approval required');});
+es.addEventListener('gate_decision',e=>{const d=JSON.parse(e.data);log(`<b>gate</b> ${d.batch}: ${d.approve?'APPROVED':'REJECTED'} by ${esc(d.by)}`);});
+es.addEventListener('done',e=>{const d=JSON.parse(e.data);renderState({phase:'DONE',report:d});log(`<b>✔ done</b> fixed ${d.fixed}/${d.vulns_before} vulns`);refreshReceipts();});
+es.addEventListener('error',e=>log(`<span style="color:var(--bad)">ERROR ${esc(JSON.parse(e.data).message)}</span>`));
+refreshReceipts();
+</script>
+</body>
+</html>

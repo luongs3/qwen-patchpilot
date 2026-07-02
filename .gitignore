@@ -1,0 +1,7 @@
+node_modules/
+.patchpilot/
+test-target/node_modules/
+test-target/package-lock.json
+.env
+*.log
+.DS_Store

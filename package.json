@@ -1,0 +1,16 @@
+{
+  "name": "patchpilot",
+  "version": "1.0.0",
+  "description": "Autonomous dependency-upgrade & CVE-remediation autopilot on Qwen Cloud — scan, plan with Qwen, sandbox-test, human-gated apply, signed audit receipts. MCP-native.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "mcp": "node src/mcp-server.js",
+    "test": "node scripts/test.js",
+    "verify-receipts": "node scripts/verify-receipts.js"
+  },
+  "repository": { "type": "git", "url": "https://github.com/luongs3/qwen-patchpilot" },
+  "keywords": ["qwen", "dashscope", "alibaba-cloud", "mcp", "security", "cve", "dependencies", "agent", "autopilot"]
+}

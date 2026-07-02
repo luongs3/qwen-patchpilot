@@ -1,0 +1,19 @@
+{
+  "name": "demo-payments-service",
+  "version": "1.0.0",
+  "description": "Deliberately stale demo service PatchPilot remediates live (known-vulnerable versions).",
+  "private": true,
+  "scripts": {
+    "test": "node test/smoke.js"
+  },
+  "dependencies": {
+    "axios": "1.18.1",
+    "lodash": "4.18.1",
+    "minimist": "1.2.6",
+    "node-fetch": "2.6.6",
+    "semver": "7.5.2"
+  },
+  "devDependencies": {
+    "json5": "2.2.2"
+  }
+}
